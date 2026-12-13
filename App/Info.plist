@@ -1,0 +1,342 @@
+import UIKit
+
+class KeyboardViewController: UIInputViewController {
+
+    private enum Language {
+        case ru, en
+        var code: String { self == .ru ? "ru_RU" : "en_US" }
+        var label: String { self == .ru ? "RU" : "EN" }
+    }
+
+    private var currentLang: Language = .ru
+    private var isShifted = false
+    private let textChecker = UITextChecker()
+
+    private let keysContainer = UIView()
+    private var suggestionButtons: [UIButton] = []
+    private var letterButtons: [UIButton] = []
+    private var langButton: UIButton!
+
+    private let ruLeft: [[(main: String, alt: String)]] = [
+        [("й", "1"), ("ц", "2"), ("у", "3"), ("к", "4"), ("е", "5")],
+        [("ф", ""), ("ы", ""), ("в", ""), ("а", ""), ("п", "")],
+        [("⇧", ""), ("я", ""), ("ч", ""), ("с", ""), ("м", "")]
+    ]
+    private let ruRight: [[(main: String, alt: String)]] = [
+        [("н", "6"), ("г", "7"), ("ш", "8"), ("щ", "9"), ("з", "0"), ("х", "-")],
+        [("р", ""), ("о", ""), ("л", ""), ("д", ""), ("ж", ""), ("э", "")],
+        [("и", ""), ("т", ""), ("ь", ""), ("б", ""), ("ю", ""), ("⌫", "")]
+    ]
+
+    private let enLeft: [[(main: String, alt: String)]] = [
+        [("q", "1"), ("w", "2"), ("e", "3"), ("r", "4"), ("t", "5")],
+        [("a", ""), ("s", ""), ("d", ""), ("f", ""), ("g", "")],
+        [("⇧", ""), ("z", ""), ("x", ""), ("c", ""), ("v", "")]
+    ]
+    private let enRight: [[(main: String, alt: String)]] = [
+        [("y", "6"), ("u", "7"), ("i", "8"), ("o", "9"), ("p", "0"), ("'", "-")],
+        [("h", ""), ("j", ""), ("k", ""), ("l", ""), (";", ""), ("\"", "")],
+        [("b", ""), ("n", ""), ("m", ""), ("?", ""), ("!", ""), ("⌫", "")]
+    ]
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setupMainLayout()
+        renderArcWings()
+    }
+
+    private func setupMainLayout() {
+        view.backgroundColor = UIColor.systemGray6
+
+        let topBar = UIView()
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(topBar)
+
+        let suggestionsStack = UIStackView()
+        suggestionsStack.axis = .horizontal
+        suggestionsStack.distribution = .fillEqually
+        suggestionsStack.spacing = 4
+        suggestionsStack.translatesAutoresizingMaskIntoConstraints = false
+        topBar.addSubview(suggestionsStack)
+
+        for _ in 0..<3 {
+            let btn = UIButton(type: .system)
+            btn.backgroundColor = UIColor.systemGray5
+            btn.setTitleColor(.label, for: .normal)
+            btn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+            btn.layer.cornerRadius = 8
+            btn.addTarget(self, action: #selector(handleSuggestionTap(_:)), for: .touchUpInside)
+            suggestionsStack.addArrangedSubview(btn)
+            suggestionButtons.append(btn)
+        }
+
+        let sendButton = UIButton(type: .system)
+        sendButton.setTitle("✓", for: .normal)
+        sendButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 20)
+        sendButton.backgroundColor = UIColor.systemBlue
+        sendButton.setTitleColor(.white, for: .normal)
+        sendButton.layer.cornerRadius = 10
+        sendButton.translatesAutoresizingMaskIntoConstraints = false
+        sendButton.addTarget(self, action: #selector(handleSendTap), for: .touchUpInside)
+        topBar.addSubview(sendButton)
+
+        NSLayoutConstraint.activate([
+            topBar.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
+            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            topBar.heightAnchor.constraint(equalToConstant: 38),
+
+            sendButton.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
+            sendButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            sendButton.widthAnchor.constraint(equalToConstant: 64),
+            sendButton.heightAnchor.constraint(equalToConstant: 34),
+
+            suggestionsStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+            suggestionsStack.trailingAnchor.constraint(equalTo: sendButton.leadingAnchor, constant: -6),
+            suggestionsStack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            suggestionsStack.heightAnchor.constraint(equalToConstant: 34)
+        ])
+
+        keysContainer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keysContainer)
+
+        NSLayoutConstraint.activate([
+            keysContainer.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 6),
+            keysContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+            keysContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+            keysContainer.heightAnchor.constraint(equalToConstant: 165)
+        ])
+
+        let bottomBar = UIStackView()
+        bottomBar.axis = .horizontal
+        bottomBar.distribution = .fill
+        bottomBar.spacing = 5
+        bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomBar)
+
+        langButton = createActionKey(title: currentLang.label, action: #selector(toggleLanguage))
+        let leftSpace = createActionKey(title: "Пробел", action: #selector(handleSpace))
+        let commaBtn = createActionKey(title: ",", action: #selector(handlePunctuation(_:)))
+        let dotBtn = createActionKey(title: ".", action: #selector(handlePunctuation(_:)))
+        let rightSpace = createActionKey(title: "Пробел", action: #selector(handleSpace))
+
+        bottomBar.addArrangedSubview(langButton)
+        bottomBar.addArrangedSubview(leftSpace)
+        bottomBar.addArrangedSubview(commaBtn)
+        bottomBar.addArrangedSubview(dotBtn)
+        bottomBar.addArrangedSubview(rightSpace)
+
+        NSLayoutConstraint.activate([
+            bottomBar.topAnchor.constraint(equalTo: keysContainer.bottomAnchor, constant: 6),
+            bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+            bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            bottomBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
+            bottomBar.heightAnchor.constraint(equalToConstant: 42),
+
+            langButton.widthAnchor.constraint(equalToConstant: 46),
+            commaBtn.widthAnchor.constraint(equalToConstant: 38),
+            dotBtn.widthAnchor.constraint(equalToConstant: 38),
+            leftSpace.widthAnchor.constraint(equalTo: rightSpace.widthAnchor)
+        ])
+    }
+
+    private func renderArcWings() {
+        keysContainer.subviews.forEach { $0.removeFromSuperview() }
+        letterButtons.removeAll()
+
+        let leftData = currentLang == .ru ? ruLeft : enLeft
+        let rightData = currentLang == .ru ? ruRight : enRight
+
+        buildArcWing(rows: leftData, isLeft: true)
+        buildArcWing(rows: rightData, isLeft: false)
+    }
+
+    private func buildArcWing(rows: [[(main: String, alt: String)]], isLeft: Bool) {
+        let wingStack = UIStackView()
+        wingStack.axis = .vertical
+        wingStack.distribution = .fillEqually
+        wingStack.spacing = 6
+        wingStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let angle: CGFloat = isLeft ? 0.06 : -0.06
+        wingStack.transform = CGAffineTransform(rotationAngle: angle)
+        keysContainer.addSubview(wingStack)
+
+        NSLayoutConstraint.activate([
+            wingStack.topAnchor.constraint(equalTo: keysContainer.topAnchor, constant: 4),
+            wingStack.bottomAnchor.constraint(equalTo: keysContainer.bottomAnchor, constant: -4),
+            wingStack.widthAnchor.constraint(equalTo: keysContainer.widthAnchor, multiplier: 0.475),
+            isLeft ? wingStack.leadingAnchor.constraint(equalTo: keysContainer.leadingAnchor, constant: 2)
+                   : wingStack.trailingAnchor.constraint(equalTo: keysContainer.trailingAnchor, constant: -2)
+        ])
+
+        for (rowIndex, row) in rows.enumerated() {
+            let rowStack = UIStackView()
+            rowStack.axis = .horizontal
+            rowStack.distribution = .fillEqually
+            rowStack.spacing = 4
+
+            let indent = CGFloat(2 - rowIndex) * 5.0
+            rowStack.layoutMargins = UIEdgeInsets(
+                top: 0,
+                left: isLeft ? 0 : indent,
+                bottom: 0,
+                right: isLeft ? indent : 0
+            )
+            rowStack.isLayoutMarginsRelativeArrangement = true
+
+            for item in row {
+                let btn = createKeyButton(main: item.main, alt: item.alt)
+                rowStack.addArrangedSubview(btn)
+            }
+            wingStack.addArrangedSubview(rowStack)
+        }
+    }
+
+    private func createKeyButton(main: String, alt: String) -> UIButton {
+        let btn = UIButton(type: .system)
+        btn.backgroundColor = .white
+        btn.setTitleColor(.black, for: .normal)
+        btn.layer.cornerRadius = 8
+        btn.layer.shadowColor = UIColor.black.cgColor
+        btn.layer.shadowOffset = CGSize(width: 0, height: 1)
+        btn.layer.shadowOpacity = 0.2
+        btn.layer.shadowRadius = 0.5
+
+        if !alt.isEmpty {
+            let altLabel = UILabel()
+            altLabel.text = alt
+            altLabel.font = UIFont.systemFont(ofSize: 9, weight: .medium)
+            altLabel.textColor = .systemGray
+            altLabel.translatesAutoresizingMaskIntoConstraints = false
+            btn.addSubview(altLabel)
+            NSLayoutConstraint.activate([
+                altLabel.topAnchor.constraint(equalTo: btn.topAnchor, constant: 2),
+                altLabel.trailingAnchor.constraint(equalTo: btn.trailingAnchor, constant: -3)
+            ])
+
+            let swipeUp = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeUp(_:)))
+            swipeUp.direction = .up
+            btn.accessibilityHint = alt
+            btn.addGestureRecognizer(swipeUp)
+        }
+
+        btn.setTitle(main, for: .normal)
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 18, weight: .regular)
+        btn.addTarget(self, action: #selector(handleKeyTap(_:)), for: .touchUpInside)
+
+        if main != "⇧" && main != "⌫" {
+            letterButtons.append(btn)
+        }
+        return btn
+    }
+
+    private func createActionKey(title: String, action: Selector) -> UIButton {
+        let btn = UIButton(type: .system)
+        btn.setTitle(title, for: .normal)
+        btn.backgroundColor = UIColor.systemGray4
+        btn.setTitleColor(.black, for: .normal)
+        btn.layer.cornerRadius = 8
+        btn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+        btn.addTarget(self, action: action, for: .touchUpInside)
+        return btn
+    }
+
+    private func updateSuggestions() {
+        guard let context = textDocumentProxy.documentContextBeforeInput,
+              let lastWord = context.components(separatedBy: CharacterSet.whitespacesAndNewlines).last,
+              !lastWord.isEmpty else {
+            suggestionButtons.forEach { $0.setTitle("", for: .normal) }
+            return
+        }
+
+        let range = NSRange(location: 0, length: lastWord.utf16.count)
+        let completions = textChecker.completions(forPartialWordRange: range, in: lastWord, language: currentLang.code) ?? []
+        let guesses = textChecker.guesses(forWordRange: range, in: lastWord, language: currentLang.code) ?? []
+
+        let combined = Array(NSOrderedSet(array: completions + guesses)) as? [String] ?? []
+
+        for (index, btn) in suggestionButtons.enumerated() {
+            if index < combined.count {
+                btn.setTitle(combined[index], for: .normal)
+            } else {
+                btn.setTitle("", for: .normal)
+            }
+        }
+    }
+
+    @objc private func handleSuggestionTap(_ sender: UIButton) {
+        guard let chosenWord = sender.currentTitle, !chosenWord.isEmpty,
+              let context = textDocumentProxy.documentContextBeforeInput,
+              let lastWord = context.components(separatedBy: CharacterSet.whitespacesAndNewlines).last else { return }
+
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        for _ in 0..<lastWord.count {
+            textDocumentProxy.deleteBackward()
+        }
+        textDocumentProxy.insertText(chosenWord + " ")
+        updateSuggestions()
+    }
+
+    @objc private func toggleLanguage() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        currentLang = (currentLang == .ru) ? .en : .ru
+        langButton.setTitle(currentLang.label, for: .normal)
+        isShifted = false
+        renderArcWings()
+        updateSuggestions()
+    }
+
+    @objc private func handleKeyTap(_ sender: UIButton) {
+        guard let title = sender.currentTitle else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+        switch title {
+        case "⌫":
+            textDocumentProxy.deleteBackward()
+        case "⇧":
+            isShifted.toggle()
+            updateShiftState()
+        default:
+            let char = isShifted ? title.uppercased() : title.lowercased()
+            textDocumentProxy.insertText(char)
+            if isShifted {
+                isShifted = false
+                updateShiftState()
+            }
+        }
+        updateSuggestions()
+    }
+
+    @objc private func handleSwipeUp(_ gesture: UISwipeGestureRecognizer) {
+        guard let btn = gesture.view as? UIButton, let digit = btn.accessibilityHint else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        textDocumentProxy.insertText(digit)
+        updateSuggestions()
+    }
+
+    @objc private func handleSpace() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        textDocumentProxy.insertText(" ")
+        updateSuggestions()
+    }
+
+    @objc private func handlePunctuation(_ sender: UIButton) {
+        guard let sign = sender.currentTitle else { return }
+        textDocumentProxy.insertText(sign + " ")
+        updateSuggestions()
+    }
+
+    @objc private func handleSendTap() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        textDocumentProxy.insertText("\n")
+    }
+
+    private func updateShiftState() {
+        for btn in letterButtons {
+            if let text = btn.currentTitle {
+                btn.setTitle(isShifted ? text.uppercased() : text.lowercased(), for: .normal)
+            }
+        }
+    }
+}
